@@ -118,7 +118,9 @@ npm run pq:test
 npm run pq:demo
 ```
 
-Pin peer signing keys through an independently trusted channel before accepting identity bundles; ML-KEM alone does not authenticate peers. The implementation uses standardized algorithms but is not FIPS 140-3 validated, independently audited, or certified. See [pq/README.md](pq/README.md) for deployment boundaries.
+Pin peer signing keys through an independently trusted channel before accepting identity bundles; ML-KEM alone does not authenticate peers. `open()` requires an atomic `nonceStore.consume(messageId)` implementation and checks a signed timestamp with a five-minute default freshness window. Back the store with a durable uniqueness constraint shared across receiver processes; the demo's in-memory store is not production replay protection. The implementation uses standardized algorithms but is not FIPS 140-3 validated, independently audited, or certified. See [pq/README.md](pq/README.md) for deployment boundaries.
+
+**This project is not approved for classified information, including TOP SECRET.** Algorithm standardization is not system accreditation. See [SECURITY-CLASSIFICATION.md](SECURITY-CLASSIFICATION.md); do not process classified material with this software.
 
 ## Database Integration
 

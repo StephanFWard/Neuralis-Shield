@@ -33,12 +33,22 @@ const envelope = seal({
   payload: { manifest: signedManifest, records },
   associatedData: { purpose: 'ledger-integrity-transfer', batchId: manifest.batchId },
 });
+const consumedMessageIds = new Set();
+const nonceStore = {
+  async consume(messageId) {
+    if (consumedMessageIds.has(messageId)) return false;
+    consumedMessageIds.add(messageId);
+    return true;
+  },
+};
 
-const received = open({
+const received = await open({
   envelope,
   recipientIdentity: databaseIdentity,
   trustedSenderSignaturePublicKey: ledgerIdentity.signaturePublicKey,
   expectedRecipientId: 'database-service',
+  expectedSenderId: 'ledger-service',
+  nonceStore,
 });
 if (!verifyIntegrityManifest(received.manifest, ledgerIdentity.signaturePublicKey)) {
   throw new Error('Post-quantum manifest signature verification failed');

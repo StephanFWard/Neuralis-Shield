@@ -14,14 +14,29 @@ import {
 const require = createRequire(import.meta.url);
 const { createIntegrityEngine } = require('../../src');
 
+function createNonceStore() {
+  const consumed = new Set();
+  return {
+    async consume(messageId) {
+      if (consumed.has(messageId)) return false;
+      consumed.add(messageId);
+      return true;
+    },
+  };
+}
+
 test('identity bundle is accepted only with its pinned ML-DSA key', () => {
   const alice = generateIdentity({ identityId: 'alice' });
   const mallory = generateIdentity({ identityId: 'mallory' });
   assert.equal(verifyIdentityBundle(alice.publicKeyBundle, alice.signaturePublicKey), true);
   assert.equal(verifyIdentityBundle(alice.publicKeyBundle, mallory.signaturePublicKey), false);
+
+  const extraAlgorithm = structuredClone(alice.publicKeyBundle);
+  extraAlgorithm.algorithms.unreviewed = 'algorithm';
+  assert.equal(verifyIdentityBundle(extraAlgorithm, alice.signaturePublicKey), false);
 });
 
-test('ML-KEM, HKDF, AES-GCM, and ML-DSA envelope round-trip', () => {
+test('ML-KEM, HKDF, AES-GCM, and ML-DSA envelope round-trip', async () => {
   const alice = generateIdentity({ identityId: 'alice' });
   const bob = generateIdentity({ identityId: 'bob' });
   const payload = { batch: 7, records: [{ id: 'a', value: 42 }] };
@@ -33,15 +48,17 @@ test('ML-KEM, HKDF, AES-GCM, and ML-DSA envelope round-trip', () => {
     associatedData: { purpose: 'integrity-check' },
   });
 
-  assert.deepEqual(open({
+  assert.deepEqual(await open({
     envelope,
     recipientIdentity: bob,
     trustedSenderSignaturePublicKey: alice.signaturePublicKey,
     expectedRecipientId: 'bob',
+    expectedSenderId: 'alice',
+    nonceStore: createNonceStore(),
   }), payload);
 });
 
-test('rejects modified ciphertext, recipient metadata, and algorithm downgrade', () => {
+test('rejects modified ciphertext, recipient metadata, and algorithm downgrade', async () => {
   const alice = generateIdentity({ identityId: 'alice' });
   const bob = generateIdentity({ identityId: 'bob' });
   const envelope = seal({
@@ -52,19 +69,69 @@ test('rejects modified ciphertext, recipient metadata, and algorithm downgrade',
   });
   const alteredCiphertext = structuredClone(envelope);
   alteredCiphertext.ciphertext = `${alteredCiphertext.ciphertext.slice(0, -4)}AAAA`;
-  assert.throws(() => open({
+  await assert.rejects(open({
     envelope: alteredCiphertext,
     recipientIdentity: bob,
     trustedSenderSignaturePublicKey: alice.signaturePublicKey,
+    nonceStore: createNonceStore(),
   }));
 
   const alteredSuite = structuredClone(envelope);
   alteredSuite.algorithms.kem = 'unknown-kem';
-  assert.throws(() => open({
+  await assert.rejects(open({
     envelope: alteredSuite,
     recipientIdentity: bob,
     trustedSenderSignaturePublicKey: alice.signaturePublicKey,
+    nonceStore: createNonceStore(),
   }), /structure or algorithm suite/);
+});
+
+test('requires atomic replay consumption and rejects duplicate messages and store failures', async () => {
+  const alice = generateIdentity({ identityId: 'alice' });
+  const bob = generateIdentity({ identityId: 'bob' });
+  const envelope = seal({
+    recipientBundle: bob.publicKeyBundle,
+    recipientPinnedSignaturePublicKey: bob.signaturePublicKey,
+    senderIdentity: alice,
+    payload: { id: 1 },
+  });
+  const nonceStore = createNonceStore();
+  const options = {
+    envelope,
+    recipientIdentity: bob,
+    trustedSenderSignaturePublicKey: alice.signaturePublicKey,
+    nonceStore,
+  };
+
+  await assert.rejects(open({ ...options, nonceStore: undefined }), /nonceStore.*required/);
+  assert.deepEqual(await open(options), { id: 1 });
+  await assert.rejects(open(options), /replay detected/);
+  await assert.rejects(open({
+    ...options,
+    nonceStore: { async consume() { throw new Error('store offline'); } },
+  }), /Replay store unavailable/);
+});
+
+test('rejects expired envelopes before consuming their replay identifier', async () => {
+  const alice = generateIdentity({ identityId: 'alice' });
+  const bob = generateIdentity({ identityId: 'bob' });
+  const envelope = seal({
+    recipientBundle: bob.publicKeyBundle,
+    recipientPinnedSignaturePublicKey: bob.signaturePublicKey,
+    senderIdentity: alice,
+    payload: { id: 'freshness-check' },
+  });
+  const nonceStore = createNonceStore();
+  const options = {
+    envelope,
+    recipientIdentity: bob,
+    trustedSenderSignaturePublicKey: alice.signaturePublicKey,
+    nonceStore,
+  };
+
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  await assert.rejects(open({ ...options, maxAgeMs: 1 }), /outside the configured validity window/);
+  assert.deepEqual(await open(options), { id: 'freshness-check' });
 });
 
 test('signs and verifies an actual NIE manifest with ML-DSA-65', async () => {
@@ -118,4 +185,45 @@ test('rejects untrusted recipient bundles and non-JSON values', () => {
     senderIdentity: alice,
     payload: { notJson: undefined },
   }), /undefined/);
+});
+
+test('verification predicates fail closed on hostile proxy objects', async () => {
+  const identity = generateIdentity({ identityId: 'proxy-test' });
+  const hostile = new Proxy({}, {
+    ownKeys() { throw new Error('hostile ownKeys trap'); },
+  });
+
+  assert.equal(verifyIdentityBundle(hostile, identity.signaturePublicKey), false);
+  assert.equal(verifyIntegrityManifest(hostile, identity.signaturePublicKey), false);
+  await assert.rejects(open({
+    envelope: hostile,
+    recipientIdentity: identity,
+    trustedSenderSignaturePublicKey: identity.signaturePublicKey,
+    nonceStore: createNonceStore(),
+  }), /structure or algorithm suite/);
+});
+
+test('rejects a sender private signing key that does not match the advertised identity', () => {
+  const alice = generateIdentity({ identityId: 'alice' });
+  const bob = generateIdentity({ identityId: 'bob' });
+  const mallory = generateIdentity({ identityId: 'mallory' });
+  assert.throws(() => seal({
+    recipientBundle: bob.publicKeyBundle,
+    recipientPinnedSignaturePublicKey: bob.signaturePublicKey,
+    senderIdentity: { ...alice, signatureSecretKey: mallory.signatureSecretKey },
+    payload: { ok: true },
+  }), /does not match its public key/);
+});
+
+test('rejects oversized associated data and signed manifests before signing', () => {
+  const alice = generateIdentity({ identityId: 'alice' });
+  const bob = generateIdentity({ identityId: 'bob' });
+  assert.throws(() => seal({
+    recipientBundle: bob.publicKeyBundle,
+    recipientPinnedSignaturePublicKey: bob.signaturePublicKey,
+    senderIdentity: alice,
+    payload: { ok: true },
+    associatedData: { label: 'x'.repeat(64 * 1024) },
+  }), /65536-byte limit/);
+  assert.throws(() => signIntegrityManifest({ content: 'x'.repeat(1024 * 1024) }, alice.signatureSecretKey), /1048576-byte limit/);
 });
