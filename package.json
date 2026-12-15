@@ -1,0 +1,67 @@
+{
+  "name": "neuralis-integrity-engine",
+  "version": "2.0.0",
+  "description": "Neuralis Integrity Engine (NIE) - A cryptographic database integrity system combining symbolic logic, linear algebra, HMAC verification, Merkle trees, MITM threat detection, and high-volume batch processing.",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node tests/runner.js",
+    "dashboard": "npm run dashboard:icon --silent && electron dashboard/main.js",
+    "dashboard:test": "node --test dashboard/security-status.test.js",
+    "dashboard:icon": "node dashboard/build-icon.js",
+    "dashboard:dist": "npm run dashboard:icon && electron-builder --win nsis"
+  },
+  "keywords": [
+    "integrity",
+    "cryptography",
+    "database",
+    "batch-processing",
+    "hmac",
+    "merkle-tree",
+    "symbolic-logic",
+    "mitm-detection",
+    "lattice-cryptography"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "png-to-ico": "^2.1.8",
+    "sharp": "0.35.6"
+  },
+  "build": {
+    "appId": "com.neuralis.shield",
+    "productName": "Neuralis Shield",
+    "extraMetadata": {
+      "main": "dashboard/main.js"
+    },
+    "directories": {
+      "output": "dist/dashboard"
+    },
+    "files": [
+      "dashboard/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "dashboard/assets/neuralis.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "overrides": {
+    "tar": "8.1.8",
+    "minimatch@^9.0.0": "11.0.13",
+    "minimatch@^10.0.0": "11.0.13"
+  }
+}
