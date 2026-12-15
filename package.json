@@ -5,9 +5,11 @@
   "main": "src/index.js",
   "scripts": {
     "start": "npm run dashboard",
-    "test": "node --test",
+    "test": "node --test dashboard/security-status.test.js tests/integrity-engine.test.js",
     "dashboard": "npm run dashboard:icon --silent && electron dashboard/main.js",
     "dashboard:test": "node --test dashboard/security-status.test.js",
+    "pq:test": "npm test --prefix pq",
+    "pq:demo": "npm run demo --prefix pq",
     "dashboard:icon": "node dashboard/build-icon.js",
     "dashboard:dist": "npm run dashboard:icon && electron-builder --win nsis"
   },

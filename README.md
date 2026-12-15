@@ -102,7 +102,23 @@ Use correctly configured TLS for transport, validate certificates, protect HMAC 
 
 ## Matrices and Lattice Cryptography
 
+This section describes the core integrity engine only. The optional `pq/` package below adds standards-based PQ algorithms without changing the core HMAC/Merkle manifest format.
+
 Linear algebra and lattice cryptography are useful concepts in cryptography education. For example, Learning With Errors schemes reason about relations such as $b = A s + e \pmod q$. NIE does not implement that construction, matrix-based cryptography, post-quantum signatures, or key encapsulation. It uses standard SHA-256 and HMAC-SHA-256 from Node.js. Do not describe this implementation as post-quantum or lattice-secure; use a vetted, standards-based library if a deployment requires post-quantum algorithms.
+
+## Optional PQ Extension
+
+The separate [`pq/`](pq/README.md) ESM package targets ML-KEM-768 (NIST FIPS 203) and ML-DSA-65 (NIST FIPS 204), with HKDF-SHA-256 and AES-256-GCM. It can encrypt an authenticated application envelope and sign an existing NIE manifest. It is not enabled by the core engine and is not a TLS replacement.
+
+The PQ subpackage requires Node.js 20.19 or newer. Install and exercise it with:
+
+```powershell
+npm install --prefix pq
+npm run pq:test
+npm run pq:demo
+```
+
+Pin peer signing keys through an independently trusted channel before accepting identity bundles; ML-KEM alone does not authenticate peers. The implementation uses standardized algorithms but is not FIPS 140-3 validated, independently audited, or certified. See [pq/README.md](pq/README.md) for deployment boundaries.
 
 ## Database Integration
 
@@ -157,4 +173,4 @@ npm run dashboard:test
 npm run dashboard
 ```
 
-The test suite covers canonicalization, HMAC manifests, content tampering, duplicate IDs, source checks, freshness and replay-store failures, batch limits, and dashboard telemetry parsing.
+Run the core and dashboard suite with `npm test`; run the optional PQ suite separately with `npm run pq:test` after installing its subpackage dependency. The root suite covers canonicalization, HMAC manifests, content tampering, duplicate IDs, source checks, freshness and replay-store failures, batch limits, and dashboard telemetry parsing.
