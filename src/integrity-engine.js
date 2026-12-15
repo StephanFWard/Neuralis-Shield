@@ -210,7 +210,12 @@ function createIntegrityEngine(options = {}) {
         try {
           const prepared = prepareRecords(records, options.getRecordId, settings);
           const leaves = await hashRecords(prepared, settings.chunkSize);
-          unchanged = leaves.length === manifest.recordCount && merkleRoot(leaves) === manifest.merkleRoot;
+          const batchMatches = verifyOptions.expectedBatchId === undefined
+            || verifyOptions.expectedBatchId === manifest.batchId;
+          unchanged = batchMatches
+            && leaves.length === manifest.recordCount
+            && merkleRoot(leaves) === manifest.merkleRoot;
+          if (!batchMatches) failures.push(failure('BATCH_ID_MISMATCH', 'Expected batch ID does not match the signed manifest'));
           if (!unchanged) failures.push(failure('RECORDS_MISMATCH', 'Record count or content does not match the signed Merkle root'));
 
           const sourceId = normalizeSourceId(verifyOptions.sourceId);

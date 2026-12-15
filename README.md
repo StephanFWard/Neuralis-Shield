@@ -54,7 +54,10 @@ async function verifyLedgerBatch(records) {
   const result = await engine.verifyBatch({
     records,
     manifest,
-    options: { sourceId: 'ledger-service' },
+    options: {
+      sourceId: 'ledger-service',
+      expectedBatchId: 'ledger-2026-12-14',
+    },
   });
 
   if (!result.valid) {
@@ -84,10 +87,12 @@ The symbolic rule is:
 $$P \land Q \land R$$
 
 - **P: Authentic manifest.** The manifest has the supported shape and its HMAC signature verifies.
-- **Q: Unchanged records.** The record count and recomputed Merkle root match the signed manifest.
+- **Q: Unchanged records.** The caller's optional `expectedBatchId`, record count, and recomputed Merkle root match the signed manifest.
 - **R: Accepted source policy.** The verification source matches the signed source ID and configured allow-list; configured expiration and replay checks must also pass.
 
 All three must be true for `valid: true`. `symbolicLogic.explanation` gives a plain-language summary. This is a useful audit explanation, not a proof that the calling application, source identity, database snapshot, or HMAC key is trustworthy.
+
+For database integrations, pass `options.expectedBatchId` from the trusted query or transaction context. This prevents a valid manifest for one batch from being accepted under another batch label. If omitted, the engine preserves legacy behavior and checks the signed manifest and records without an independent expected-ID comparison.
 
 ## MITM and Network Boundaries
 

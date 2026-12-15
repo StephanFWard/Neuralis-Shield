@@ -81,6 +81,23 @@ test('rejects a modified signed manifest', async () => {
   assert.equal(result.symbolicLogic.authentic, false);
 });
 
+test('rejects a valid manifest substituted for a different expected batch ID', async () => {
+  const engine = createEngine();
+  const records = [{ id: 'record-expected', value: 42 }];
+  const { manifest } = await engine.sealBatch({ batchId: 'batch-expected', records });
+
+  const result = await engine.verifyBatch({
+    records,
+    manifest,
+    options: { expectedBatchId: 'batch-other' },
+  });
+
+  assert.equal(result.symbolicLogic.authentic, true);
+  assert.equal(result.symbolicLogic.unchanged, false);
+  assert.equal(result.valid, false);
+  assert.equal(result.failures.some((item) => item.type === 'BATCH_ID_MISMATCH'), true);
+});
+
 test('accepts record order changes because identifiers define canonical order', async () => {
   const engine = createEngine();
   const records = [{ id: 'b', value: 2 }, { id: 'a', value: 1 }];
