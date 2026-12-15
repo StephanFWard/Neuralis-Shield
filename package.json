@@ -1,7 +1,7 @@
 {
   "name": "neuralis-integrity-engine",
   "version": "2.0.0",
-  "description": "JavaScript library for HMAC-signed Merkle batch integrity checks with a local Windows security dashboard.",
+  "description": "JavaScript library for HMAC-authenticated Merkle manifests and database record-integrity verification.",
   "main": "src/index.js",
   "scripts": {
     "start": "npm run dashboard",
@@ -13,15 +13,13 @@
   },
   "keywords": [
     "integrity",
-    "cryptography",
-    "database",
-    "batch-processing",
+    "tamper-detection",
+    "database-integrity",
+    "batch-verification",
     "hmac",
     "merkle-tree",
     "symbolic-logic",
-    "merkle-tree",
-    "batch-integrity",
-    "windows-security"
+    "javascript"
   ],
   "license": "MIT",
   "engines": {

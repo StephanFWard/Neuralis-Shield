@@ -1,173 +1,160 @@
 # Neuralis Integrity Engine
 
-Neuralis Integrity Engine (NIE) is a JavaScript library for sealing database record batches into HMAC-authenticated Merkle manifests and checking those batches later. The repository also contains **Neuralis Shield**, a local Windows dashboard that reads a limited set of Microsoft Defender and Windows Firewall settings.
+Neuralis Integrity Engine (NIE) is a JavaScript library and local Windows dashboard for verifying whether a batch of database records still matches a previously sealed snapshot. The library produces an HMAC-authenticated manifest containing a SHA-256 Merkle root. Verification reports which integrity propositions passed or failed.
 
-> NIE detects a mismatch against a trusted manifest. It is not antivirus, EDR, a network firewall, or a guarantee that a system or database is secure.
+> NIE detects a mismatch when verification is integrated into an application's trusted data path. It does not prevent arbitrary database writes, replace database transactions, provide antivirus/EDR, or guarantee that a system is secure.
 
-## Dashboard
+![Neuralis Shield dashboard overview](dashboard/assets/dashboard-overview.png)
 
-![Neuralis Shield dashboard showing local Defender and Windows Firewall status](dashboard/assets/dashboard-overview.png)
+*Dashboard capture from this Windows machine: Defender and all Firewall profiles were enabled; Docker Engine was unavailable. The dashboard reads current host state when run, so these values are only a point-in-time example.*
 
-The dashboard reports Defender antivirus and Firewall status locally. Its only system action is an explicitly approved Microsoft Defender Quick Scan. It does not terminate processes, quarantine files, change firewall rules, start automatically with Windows, or launch ARTEX.
+## Implemented
 
-## Requirements
+- HMAC-SHA-256 signatures over versioned manifests; the HMAC key is never written into the manifest.
+- Deterministic canonical JSON for plain objects, including sorted keys and explicit rejection of unsupported values.
+- SHA-256 record leaves and a domain-separated Merkle root for order-independent batch verification by unique record ID.
+- Timing-safe signature comparison with `crypto.timingSafeEqual()`.
+- Source ID matching, optional source allow-lists, optional manifest-age limits, and optional atomic replay-store integration.
+- Batch record-count, per-record byte, and aggregate byte limits.
+- Human-readable P/Q/R integrity results.
+- A Windows Electron dashboard for read-only Microsoft Defender and Firewall status, Docker Engine reachability, and operator-approved Defender Quick Scan.
 
-- Node.js 20 or newer
-- Windows 10/11 for the Electron dashboard and its Defender/Firewall status provider
-- A securely managed HMAC key of at least 32 bytes
+## Quick Start
 
-The integrity library itself is plain JavaScript and uses Node.js built-in cryptography. It has no database-driver dependency: your application reads records from its database, passes them to NIE, and stores the returned manifest in a separately protected location.
-
-## Install and Test
+Requirements: Node.js 20 or newer. The dashboard is Windows-specific; the integrity library uses Node.js built-ins.
 
 ```powershell
 npm ci
 npm test
 ```
 
-Run the local Windows dashboard with `npm start`. Build an unsigned per-user Windows installer with `npm run dashboard:dist`; production distribution should be signed with a code-signing certificate users trust.
-
-Generate a key outside the database and source control:
-
-```powershell
-$env:NIE_HMAC_KEY = (node -p "require('node:crypto').randomBytes(32).toString('base64')")
-```
-
-The key is never written to a manifest or returned by the engine. Keep it in a secrets manager or an OS-protected credential store, restrict access, and plan rotation. Anyone who obtains the key can create valid manifests.
-
-## Use the Integrity Library
+Run the library from JavaScript with a secret key supplied by a secret manager or environment variable. Do not commit keys to source control.
 
 ```javascript
+const crypto = require('node:crypto');
 const { createIntegrityEngine } = require('./src');
 
+const secretKey = process.env.NIE_HMAC_KEY
+  ? Buffer.from(process.env.NIE_HMAC_KEY, 'base64')
+  : crypto.randomBytes(32);
+
 const engine = createIntegrityEngine({
-  secretKey: process.env.NIE_HMAC_KEY,
+  secretKey,
   getRecordId: (record) => record.id,
-  authorizedSources: ['finance-api', 'payments-api'],
-  configOverride: {
-    chunkSize: 500,
-    maxRecords: 100000,
-  },
+  authorizedSources: ['ledger-service'],
 });
 
-async function checkDatabaseBatch() {
-  const records = await database.readBatch('finance-batch-001');
-
-  const { manifest, stats } = await engine.sealBatch({
-    batchId: 'finance-batch-001',
-    sourceId: 'finance-api',
+async function verifyLedgerBatch(records) {
+  const { manifest } = await engine.sealBatch({
+    batchId: 'ledger-2026-12-14',
     records,
+    options: { sourceId: 'ledger-service' },
   });
 
-  // Store the manifest in a separately access-controlled or immutable location.
-  await manifestStore.save(manifest);
-
-  const laterRecords = await database.readBatch('finance-batch-001');
   const result = await engine.verifyBatch({
-    batchId: 'finance-batch-001',
-    records: laterRecords,
-    manifest: await manifestStore.load('finance-batch-001'),
-    sourceId: 'finance-api',
+    records,
+    manifest,
+    options: {
+      sourceId: 'ledger-service',
+      expectedBatchId: 'ledger-2026-12-14',
+    },
   });
 
   if (!result.valid) {
-    console.error(result.failures);
-    console.error(result.symbolicLogic.explanation);
+    throw new Error(result.failures.map((item) => item.message).join('; '));
   }
-  console.log(stats);
+  return { manifest, result };
 }
 ```
 
-`getRecordId` must return a unique non-empty string or finite number for every record in a batch. Records must contain JSON-compatible data, with no cycles, accessors, `undefined`, `BigInt`, non-finite numbers, or class instances. Object keys are serialized deterministically; records are ordered by canonical ID, so database result order does not affect the root.
+For repeat-use transaction verification, supply a `nonceStore` whose `consume(nonce)` operation is atomic and returns `true` only for the first successful insertion. Back it with a unique database constraint or equivalent transaction. If the replay store is missing, errors, or reports a duplicate, verification fails closed. Replay protection is optional because some snapshot-verification workflows legitimately verify the same manifest more than once.
 
-`authorizedSources` must be a non-empty allow-list. The `sourceId` supplied to verification must match the signed manifest and that allow-list. Derive it from your authenticated application identity, not from an untrusted request field. A shared HMAC key does not independently authenticate each source; use separate keys or a stronger identity/signature design when sources must be cryptographically distinguished.
+Generate a key outside source control and store it in an approved secret manager. For a local PowerShell session, Node can generate 32 random bytes encoded as Base64:
 
-## Integrity Model
+```powershell
+node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))"
+$env:NIE_HMAC_KEY = "<paste-the-generated-value>"
+```
 
-For each record, NIE hashes a domain-separated representation of its canonical ID and canonical JSON. It sorts these leaf hashes by ID, combines them into a SHA-256 Merkle root, and signs the manifest fields with HMAC-SHA-256. The manifest contains the batch ID, source ID, timestamp, random nonce, record count, root, algorithm/version, and signature. It never contains the HMAC key.
+The example decodes the Base64 environment value and passes the resulting bytes explicitly. If you omit `secretKey` and use the engine's `NIE_HMAC_KEY` fallback, it treats the environment value as UTF-8 bytes; the generated Base64 text still has sufficient random entropy. When passing `secretKey` directly, use a `Buffer` or at least 32 bytes of key material.
 
-The Merkle root commits to the complete batch. A changed value, added or missing record, changed ID, or duplicate ID causes verification to fail. The batch is currently supplied as an in-memory array; chunking bounds the work loop and yields to the event loop, but it is not a streaming database adapter. `maxRecords` limits accepted batch size.
+## Verification Model
 
-### Symbolic Logic, in Plain Language
+A manifest authenticates the batch identity, creation time, nonce, source ID, record count, and Merkle root. Each record is canonically encoded with its ID, hashed, then combined into a Merkle root. The root and metadata are signed using HMAC-SHA-256.
 
-Verification reports three propositions:
+The symbolic rule is:
 
-| Symbol | Proposition | How NIE evaluates it |
-|---|---|---|
-| `P` | Authentic | The manifest's HMAC matches the configured key. |
-| `Q` | Unchanged | The record count and recomputed Merkle root match the signed manifest. |
-| `R` | Authorized | The verifying source matches the signed source ID and configured allow-list. |
+$$P \land Q \land R$$
 
-The acceptance rule is conjunction:
+- **P: Authentic manifest.** The manifest has the supported shape and its HMAC signature verifies.
+- **Q: Unchanged records.** The caller's optional `expectedBatchId`, record count, and recomputed Merkle root match the signed manifest.
+- **R: Accepted source policy.** The verification source matches the signed source ID and configured allow-list; configured expiration and replay checks must also pass.
 
-$$
-P \land Q \land R
-$$
+All three must be true for `valid: true`. `symbolicLogic.explanation` gives a plain-language summary. This is a useful audit explanation, not a proof that the calling application, source identity, database snapshot, or HMAC key is trustworthy.
 
-Only `TRUE AND TRUE AND TRUE` is accepted. If any proposition is false, the result is false and the explanation identifies the failed condition. The logic makes the decision readable; it is not itself a cryptographic primitive.
+For database integrations, pass `options.expectedBatchId` from the trusted query or transaction context. This prevents a valid manifest for one batch from being accepted under another batch label. If omitted, the engine preserves legacy behavior and checks the signed manifest and records without an independent expected-ID comparison.
 
-### Linear Algebra and Lattice Cryptography
+## MITM and Network Boundaries
 
-One can describe a batch's record digests as a vector $D = [d_1, d_2, ..., d_n]$. NIE commits to the canonical, ID-ordered vector through a Merkle tree. SHA-256 and HMAC are cryptographic hash constructions, not linear transformations; applying matrix multiplication to digest values would not make this implementation safer.
+NIE is not a network monitor, proxy, packet inspector, TLS terminator, or MITM detector. HMAC verification can reveal that a received batch or manifest was altered, provided the key remains secret and the verifier checks it before trusting the data. It does not stop someone from observing or forwarding traffic, and it cannot detect modifications made before data is sealed.
 
-Lattice cryptography is **not implemented** in this project. For context, some lattice schemes use a relation such as $b = A s + e \pmod q$, where $A$ is public, $s$ is secret, and $e$ is bounded noise. That equation is not part of NIE's manifest format or security claim. Do not describe this project as post-quantum secure or lattice-based.
+Use correctly configured TLS for transport, validate certificates, protect HMAC keys, and authenticate the source through a trusted channel such as an application identity or mutual TLS. A caller-provided `sourceId` string alone is not authentication. If an attacker obtains the HMAC key, they can create valid signatures. Keep manifests or a trusted reference to them separately protected from the records they attest.
 
-## Threat Model and Limits
+## Matrices and Lattice Cryptography
 
-An on-path attacker may try to read, alter, substitute, or replay data between a database and an application. TLS protects the connection when correctly configured. HMAC lets a receiving application detect changes to a batch when the signing key remains secret and the expected manifest is obtained from a trusted location. The Merkle root makes batch commitment and future inclusion-proof extensions efficient; the current API verifies a whole batch and does not expose inclusion proofs.
+Linear algebra and lattice cryptography are useful concepts in cryptography education. For example, Learning With Errors schemes reason about relations such as $b = A s + e \pmod q$. NIE does not implement that construction, matrix-based cryptography, post-quantum signatures, or key encapsulation. It uses standard SHA-256 and HMAC-SHA-256 from Node.js. Do not describe this implementation as post-quantum or lattice-secure; use a vetted, standards-based library if a deployment requires post-quantum algorithms.
 
-NIE does not establish a network connection, configure TLS, authenticate a remote peer, or block an attacker. Verification also requires the caller's expected `batchId`, preventing a valid manifest from being substituted under a different batch label. Its random manifest nonce is uniqueness metadata, **not replay prevention**: replay prevention requires a durable, atomic nonce/sequence store and application-specific transaction policy. It also cannot protect data if the HMAC key or the trusted manifest store is compromised, or if an attacker controls the application before it seals data.
+## Database Integration
 
-The manifest should be stored outside the database or in an independently protected, append-only location. If an attacker can change both records and the expected reference, integrity checks may be defeated. Back up keys securely; losing the key makes old HMAC manifests unverifiable.
+NIE accepts JavaScript record arrays and returns a manifest/result. It currently ships no PostgreSQL, MySQL, MongoDB, or other database driver, adapter, manifest repository, migration, or transaction hook. Integrators must:
 
-## ARTEX and Windows Prevention
+1. Read a consistent database snapshot, preferably within the database's transaction/isolation model.
+2. Call `sealBatch` when creating a trusted checkpoint and store the manifest in a separately protected location.
+3. Call `verifyBatch` on the intended snapshot before accepting dependent operations.
+4. Abort or quarantine the application operation when `valid` is false.
+5. Test the adapter's transaction, concurrency, retries, and recovery semantics against the real database.
 
-[ARTEX](https://github.com/BaaRai/ARTEX) is an autonomous penetration-testing platform with real security-testing tools. It is dual-use software, not inherently malware. NIE does not detect or stop ARTEX, scan endpoints for intrusions, or retaliate against software or systems. The dashboard's ARTEX page provides lab-boundary guidance only.
+The engine processes bounded batches in memory; it is not a streaming database connector. Defaults are 100,000 records, 128 MiB total serialized batch data, 2 MiB per record, and 500 records per processing chunk. Configure lower limits for constrained services. These limits prevent unbounded work but do not make a batch transaction atomic.
 
-To restrict unauthorized use of security-testing tools on managed Windows devices, administrators should use organization-managed controls such as Microsoft Defender for Endpoint, Windows Defender Application Control/App Control for Business, AppLocker where appropriate, and Docker policy. Configure those controls through approved IT policy, test them for operational impact, and monitor them centrally. This repository does not install or modify those policies.
+## ARTEX and Endpoint Defense
 
-Use ARTEX only in an isolated lab against systems you own or are explicitly authorized to test. Its own [security policy](https://github.com/BaaRai/ARTEX/blob/main/SECURITY.md), [sandbox documentation](https://github.com/BaaRai/ARTEX/blob/main/docs/SANDBOX.md), and [architecture notes](https://github.com/BaaRai/ARTEX/blob/main/docs/ARCHITECTURE.md) describe scope controls and residual isolation risks. A container boundary is defense in depth, not a proof of host containment.
+[ARTEX](https://github.com/BaaRai/ARTEX) is an autonomous penetration-testing platform that can run real security tools. It is not malware by definition, and NIE does not detect, block, uninstall, or stop ARTEX. The dashboard's Defender Quick Scan is the only security action it offers; it requires explicit approval and does not automatically quarantine files or terminate processes.
+
+For Windows endpoint protection, use Microsoft Defender or your organization's approved EDR and managed application controls. Do not run ARTEX against a production endpoint. For authorized testing, follow ARTEX's [security policy](https://github.com/BaaRai/ARTEX/blob/main/SECURITY.md), keep its required sandbox isolation enabled, restrict scope and egress, and use a disposable lab. Container isolation is defense-in-depth, not a guarantee against host compromise.
+
+If you suspect an unauthorized agent or test tool is active, use your incident-response process: isolate the host through managed EDR/network policy, pause the relevant authorized task, preserve logs, and rotate exposed credentials. Do not rely on a filename match or this dashboard as a containment mechanism.
 
 ## Windows Dashboard
 
 ```powershell
-npm install
-npm start
+npm run dashboard
 ```
 
-The dashboard reads selected Defender and Firewall properties through fixed, read-only PowerShell commands and checks whether the Docker Engine responds. Missing status is displayed as unavailable rather than treated as protected. A user must approve a Defender Quick Scan in the app; remediation remains in Windows Security. See [SECURITY-OPERATIONS.md](SECURITY-OPERATIONS.md) for deployment and lab guidance.
+The dashboard reads a limited set of local Defender and Firewall status fields and Docker Engine reachability. Status collection is read-only. Quick Scan requires an explicit confirmation. No background service, automatic startup, process termination, file quarantine, firewall changes, or ARTEX execution is installed.
 
-## Configuration
+Build a per-user Windows installer with the dashboard icon:
 
-| Setting | Default | Description |
-|---|---:|---|
-| `NIE_CHUNK_SIZE` | `500` | Records processed before yielding to the event loop; maximum `10000`. |
-| `NIE_MAX_RECORDS` | `100000` | Maximum records accepted in one batch; maximum `1000000`. |
-| `NIE_HMAC_KEY` | unset | Example environment location for a secret key. Prefer a secrets manager; pass the value explicitly to `createIntegrityEngine`. |
-
-Configuration overrides are available through `configOverride` when creating an engine. The HMAC key is not part of the engine's public config object.
-
-## Tests and Project Layout
-
-Run all unit tests with `npm test`. The suite covers HMAC manifest verification, content tampering, source authorization, canonical serialization, chunk limits, symbolic conjunction, and dashboard telemetry parsing.
-
-```text
-src/config.js                       Bounded library configuration
-src/index.js                        HMAC/Merkle integrity engine
-tests/integrity-engine.test.js      Integrity and symbolic-logic tests
-dashboard/                          Windows dashboard and local status provider
-dashboard/assets/dashboard-overview.png  Dashboard screenshot
-SECURITY-OPERATIONS.md              Deployment and security boundaries
+```powershell
+npm run dashboard:dist
 ```
 
-## Production Checklist
+The installer is unsigned unless you sign it with your organization's trusted code-signing certificate. Treat an unsigned build as a development artifact, not an enterprise deployment package.
 
-- Keep keys and manifests outside the database's ordinary write path; restrict and audit access.
-- Obtain `sourceId` from a trusted authentication layer; use separate keys where source separation matters.
-- Protect transport with current TLS and validate certificates in the application.
-- Implement durable replay controls and database transaction handling in the integrating application.
-- Set a batch size consistent with measured memory and latency; the API currently requires in-memory arrays.
-- Test backup, manifest retention, key rotation, and recovery procedures.
-- Sign Windows releases, review dependency advisories, and conduct an independent security review before enterprise deployment.
+## Limitations
 
-This project has not undergone an independent cryptographic audit. Passing its tests does not establish production security or guarantee that arbitrary databases cannot be changed.
+- No database drivers, persistence layer, automatic write blocking, or cross-database compatibility suite is included.
+- No TLS/MITM detection, endpoint process monitoring, automated remediation, or ARTEX blocking is included.
+- HMAC is symmetric: every verifier with the key can also create signatures.
+- Integrity depends on correct record selection, stable IDs, consistent snapshots, protected keys, and a protected manifest reference.
+- This project has not undergone independent cryptographic review, formal verification, or production certification.
+- The simplified lattice discussion above is explanatory only; no custom cryptographic primitive is implemented.
+
+## Development
+
+```powershell
+npm test
+npm run dashboard:test
+npm run dashboard
+```
+
+The test suite covers canonicalization, HMAC manifests, content tampering, duplicate IDs, source checks, freshness and replay-store failures, batch limits, and dashboard telemetry parsing.
