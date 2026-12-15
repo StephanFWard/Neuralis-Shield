@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Neuralis Shield</title>
+  <link rel="icon" href="assets/neuralis.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="renderer.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Main navigation">
+      <div class="brand">
+        <img src="assets/neuralis.svg" alt="" width="38" height="38">
+        <div><strong>NEURALIS</strong><span>SHIELD CONSOLE</span></div>
+      </div>
+      <div class="nav-label">WORKSPACE</div>
+      <nav class="navigation">
+        <button class="nav-item is-active" data-view="overview" aria-current="page"><span class="nav-mark"></span>Overview</button>
+        <button class="nav-item" data-view="endpoint"><span class="nav-mark"></span>Endpoint</button>
+        <button class="nav-item" data-view="artex"><span class="nav-mark"></span>ARTEX lab</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="policy-chip"><span class="policy-dot"></span><span>Operator approval required</span></div>
+        <div class="sidebar-caption">LOCAL DEVICE CONSOLE<br>NO CLOUD ACCOUNT CONNECTED</div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="breadcrumbs"><span>Neuralis Shield</span><span class="crumb-separator">/</span><strong id="view-title">Overview</strong></div>
+        <div class="topbar-actions">
+          <span class="local-indicator"><span></span>LOCAL ONLY</span>
+          <button class="button button-quiet" id="refresh-button" type="button" title="Refresh security status">Refresh status</button>
+        </div>
+      </header>
+
+      <section class="view is-visible" id="view-overview" aria-labelledby="overview-heading">
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">WINDOWS ENDPOINT</p>
+            <h1 id="overview-heading">Protection overview</h1>
+            <p class="subheading">A local readout of Microsoft Defender and Windows Firewall.</p>
+          </div>
+          <div class="checked-at" id="checked-at">Waiting for first check</div>
+        </div>
+
+        <section class="posture-banner" id="posture-banner" aria-live="polite">
+          <div class="posture-symbol" id="posture-symbol">...</div>
+          <div class="posture-copy"><span class="eyebrow">DEVICE POSTURE</span><h2 id="posture-title">Checking protection</h2><p id="posture-detail">Reading local Windows security status.</p></div>
+          <span class="posture-badge" id="posture-badge">CHECKING</span>
+        </section>
+
+        <div class="overview-grid">
+          <section class="panel defender-panel">
+            <div class="panel-heading"><div><p class="eyebrow">MICROSOFT DEFENDER</p><h2>Antivirus protection</h2></div><span class="status-pill" id="defender-pill">Checking</span></div>
+            <div class="status-list" id="defender-status">
+              <div class="status-row"><span>Antivirus service</span><strong>Checking</strong></div>
+              <div class="status-row"><span>Antivirus enabled</span><strong>Checking</strong></div>
+              <div class="status-row"><span>Real-time protection</span><strong>Checking</strong></div>
+              <div class="status-row"><span>Behavior monitoring</span><strong>Checking</strong></div>
+              <div class="status-row"><span>IOAV protection</span><strong>Checking</strong></div>
+              <div class="status-row"><span>Antispyware</span><strong>Checking</strong></div>
+              <div class="status-row"><span>Signatures updated</span><strong>Checking</strong></div>
+            </div>
+            <div class="panel-footnote" id="signature-time">Signature timestamp unavailable</div>
+          </section>
+
+          <section class="panel firewall-panel">
+            <div class="panel-heading"><div><p class="eyebrow">NETWORK BOUNDARY</p><h2>Windows Firewall</h2></div><span class="status-pill" id="firewall-pill">Checking</span></div>
+            <div class="firewall-profiles" id="firewall-status">
+              <div class="firewall-profile"><span class="profile-name">Domain</span><span class="profile-state">Checking</span></div>
+              <div class="firewall-profile"><span class="profile-name">Private</span><span class="profile-state">Checking</span></div>
+              <div class="firewall-profile"><span class="profile-name">Public</span><span class="profile-state">Checking</span></div>
+            </div>
+            <p class="panel-footnote">This console reports profile state; it does not change firewall policy.</p>
+          </section>
+
+          <section class="panel scan-panel">
+            <div class="scan-icon">SCAN</div>
+            <div class="scan-copy"><p class="eyebrow">OPERATOR ACTION</p><h2>Run a quick scan</h2><p>Starts Microsoft Defender Quick Scan after you approve. This console does not quarantine or delete files.</p></div>
+            <button class="button button-primary" id="quick-scan-button" type="button">Review and start</button>
+            <div class="action-result" id="scan-result" role="status" aria-live="polite"></div>
+          </section>
+        </div>
+        <div class="notice-line"><strong>Scope:</strong> status checks are read-only. A quick scan is the only action exposed here; remediation remains in Windows Security.</div>
+      </section>
+
+      <section class="view" id="view-endpoint" aria-labelledby="endpoint-heading" hidden>
+        <div class="page-heading"><div><p class="eyebrow">HOST CONTROLS</p><h1 id="endpoint-heading">Endpoint posture</h1><p class="subheading">Review these settings with Windows Security or your organization’s administrator.</p></div></div>
+        <div class="endpoint-layout">
+          <section class="panel checklist-panel"><p class="eyebrow">BASELINE REVIEW</p><h2>Recommended controls</h2>
+            <div class="checklist-item"><span class="check-index">01</span><div><strong>Keep protection current</strong><p>Automatic security intelligence updates and real-time protection should remain enabled.</p></div><span class="recommendation">VERIFY</span></div>
+            <div class="checklist-item"><span class="check-index">02</span><div><strong>Keep all firewall profiles on</strong><p>Check Domain, Private, and Public profiles. Avoid broad inbound allow rules.</p></div><span class="recommendation">VERIFY</span></div>
+            <div class="checklist-item"><span class="check-index">03</span><div><strong>Use reputation-based protection</strong><p>Review SmartScreen and potentially unwanted app blocking in Windows Security.</p></div><span class="recommendation">REVIEW</span></div>
+            <div class="checklist-item"><span class="check-index">04</span><div><strong>Review ransomware protection</strong><p>Controlled folder access can block untrusted changes, but may disrupt legitimate apps; test before enabling broadly.</p></div><span class="recommendation recommendation-caution">CAUTION</span></div>
+            <div class="checklist-item"><span class="check-index">05</span><div><strong>Patch and recover</strong><p>Install Windows and application updates; keep offline or versioned backups and test recovery.</p></div><span class="recommendation">ONGOING</span></div>
+          </section>
+          <aside class="panel boundary-panel"><p class="eyebrow">IMPORTANT BOUNDARY</p><h2>This is not EDR</h2><p>Neuralis Shield reads a small set of Windows security settings and can request a Defender quick scan. It does not inspect all processes, detect every intrusion, block network traffic, or guarantee prevention.</p><p>For managed Windows fleets, use Microsoft Defender for Endpoint or your organization’s approved EDR and policy management.</p></aside>
+        </div>
+      </section>
+
+      <section class="view" id="view-artex" aria-labelledby="artex-heading" hidden>
+        <div class="page-heading"><div><p class="eyebrow">AUTHORIZED SECURITY TESTING</p><h1 id="artex-heading">ARTEX lab boundary</h1><p class="subheading">ARTEX is a penetration-testing platform, not endpoint protection.</p></div><span class="classification">OFFENSIVE TOOL</span></div>
+        <section class="warning-banner"><span class="warning-mark">!</span><div><strong>Do not run ARTEX as a Windows defense agent.</strong><p>Its LLM-driven workers can execute real security-testing tools. Scope gates and container isolation reduce risk; they do not make it an antivirus or an autonomous counterattack system.</p></div></section>
+        <div class="artex-grid">
+          <section class="panel lab-panel"><p class="eyebrow">LAB READINESS</p><h2>Isolated testing only</h2>
+            <div class="lab-state"><span class="lab-state-mark"></span><div><strong id="docker-engine-state">Checking Docker Engine</strong><p id="docker-engine-detail">Sandbox isolation has not been verified by this dashboard.</p></div></div>
+            <ol class="lab-steps"><li>Use a disposable, dedicated lab environment.</li><li>Keep the sandbox required; do not enable insecure isolation fallbacks.</li><li>Use only an owned local target with explicit scope.</li><li>Do not mount personal folders, credentials, or the host Docker socket into workers.</li><li>Inspect the task scope and egress policy before each authorized test.</li></ol>
+            <button class="button button-quiet" id="artex-link" type="button">View ARTEX security docs</button>
+          </section>
+          <section class="panel lab-notes"><p class="eyebrow">TRUST BOUNDARIES</p><h2>Why it stays separate</h2><div class="risk-row"><strong>Real tools</strong><span>Scanners and shell commands can affect targets and consume resources.</span></div><div class="risk-row"><strong>Captured traffic</strong><span>Requests, responses, and authenticated test evidence may be stored.</span></div><div class="risk-row"><strong>LLM boundary</strong><span>Models and tool output add prompt-injection and credential-handling risks.</span></div><div class="risk-row"><strong>Container boundary</strong><span>Isolation is defense-in-depth, not a guarantee against host compromise.</span></div></section>
+        </div>
+        <p class="notice-line"><strong>Lab run:</strong> not attempted. The Docker Engine is not running, and this app does not start ARTEX or initiate target traffic.</p>
+      </section>
+
+      <footer class="app-footer"><span>NEURALIS SHIELD <span id="app-version">LOCAL CONSOLE</span></span><span>NO AUTOMATIC REMEDIATION</span></footer>
+    </main>
+  </div>
+
+  <dialog class="approval-dialog" id="scan-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-kicker">ACTION APPROVAL</div>
+    <h2 id="dialog-title">Start Microsoft Defender Quick Scan?</h2>
+    <p>The scan can use system resources while it runs. This app will not delete or quarantine anything. Any finding and remediation are handled by Microsoft Defender.</p>
+    <div class="dialog-actions"><button class="button button-quiet" id="cancel-scan" type="button">Cancel</button><button class="button button-primary" id="approve-scan" type="button">Approve quick scan</button></div>
+  </dialog>
+</body>
+</html>
