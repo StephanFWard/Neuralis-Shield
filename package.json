@@ -1,11 +1,11 @@
 {
   "name": "neuralis-integrity-engine",
   "version": "2.0.0",
-  "description": "Neuralis Integrity Engine (NIE) - A cryptographic database integrity system combining symbolic logic, linear algebra, HMAC verification, Merkle trees, MITM threat detection, and high-volume batch processing.",
+  "description": "JavaScript library for HMAC-signed Merkle batch integrity checks with a local Windows security dashboard.",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js",
-    "test": "node tests/runner.js",
+    "start": "npm run dashboard",
+    "test": "node --test",
     "dashboard": "npm run dashboard:icon --silent && electron dashboard/main.js",
     "dashboard:test": "node --test dashboard/security-status.test.js",
     "dashboard:icon": "node dashboard/build-icon.js",
@@ -19,8 +19,9 @@
     "hmac",
     "merkle-tree",
     "symbolic-logic",
-    "mitm-detection",
-    "lattice-cryptography"
+    "merkle-tree",
+    "batch-integrity",
+    "windows-security"
   ],
   "license": "MIT",
   "engines": {
